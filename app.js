@@ -14,7 +14,13 @@
       action: 'https://mpinvestimentos.activehosted.com/proc.php',
       formId: 47,
       or: '5b3ca0ec-d8b6-4c92-8098-23a683f3b201'
-    }
+    },
+
+    /* Depois da inscrição confirmada: espera o GTM disparar o Lead (Meta, GA4, Ads)
+       e só então leva para a agenda. O form 47 do AC precisa estar em "Mostrar mensagem". */
+    AGENDA_URL: '/agenda',
+    AGENDA_ESPERA_MIN: 1500,  // ms mínimos com a tela de confirmação na frente
+    AGENDA_ESPERA_MAX: 4000   // se o GTM não responder (bloqueador), vai assim mesmo
   };
 
   const TZ = 'America/Sao_Paulo';
@@ -367,8 +373,8 @@
         console.warn('[Consultor dos Milhões] MODO PRÉVIA: defina CONFIG.AC.formId em app.js para enviar os leads.');
         await new Promise(r => setTimeout(r, 700));
       }
-      window.dataLayer && window.dataLayer.push({ event: 'generate_lead', form_name: 'consultor_dos_milhoes', edicao: ED.toISOString().slice(0, 7) });
       showSuccess();
+      irParaAgendaDepoisDoLead();
     } catch (err) {
       status.textContent = (err && err.userMessage) || 'Não foi possível enviar agora. Confira sua conexão e tente de novo.';
       btn.disabled = false;
@@ -376,6 +382,26 @@
       form.classList.remove('is-sending');
     }
   });
+
+  /* Dispara o generate_lead e só redireciona quando o GTM avisar que as tags rodaram
+     (eventCallback), respeitando um tempo mínimo e um máximo de segurança. */
+  function irParaAgendaDepoisDoLead() {
+    const t0 = Date.now();
+    let foi = false;
+    const ir = () => {
+      if (foi) return;
+      const falta = CONFIG.AGENDA_ESPERA_MIN - (Date.now() - t0);
+      if (falta > 0) { setTimeout(ir, falta); return; }
+      foi = true;
+      if (CONFIG.AGENDA_URL) location.assign(CONFIG.AGENDA_URL);
+    };
+    const dl = window.dataLayer = window.dataLayer || [];
+    dl.push({
+      event: 'generate_lead', form_name: 'consultor_dos_milhoes', edicao: ED.toISOString().slice(0, 7),
+      eventCallback: ir, eventTimeout: CONFIG.AGENDA_ESPERA_MAX - 500
+    });
+    setTimeout(() => { if (!foi) { foi = false; ir(); } }, CONFIG.AGENDA_ESPERA_MAX);
+  }
 
   /* Envio igual ao embed oficial da ActiveCampaign (JSONP via <script>):
      o servidor responde chamando _show_thank_you ou _show_error. */
