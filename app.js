@@ -17,7 +17,7 @@
     },
 
     /* Depois da inscrição confirmada: espera o GTM disparar o Lead (Meta, GA4, Ads)
-       e só então leva para a agenda. O form 47 do AC precisa estar em "Mostrar mensagem". */
+       e só então leva para a agenda. Funciona com o form 47 em "Abrir URL": o redirecionamento do AC é bloqueado no sendToAC. */
     AGENDA_URL: '/agenda',
     AGENDA_ESPERA_MIN: 1500,  // ms mínimos com a tela de confirmação na frente
     AGENDA_ESPERA_MAX: 4000   // se o GTM não responder (bloqueador), vai assim mesmo
@@ -423,24 +423,44 @@
       $$('input[data-utm]', form).forEach(el => p.append(el.name, el.value));
       p.append('jsonp', 'true');
 
-      let done = false, timer;
-      const finish = (fn, arg) => { if (done) return; done = true; clearTimeout(timer); fn(arg); };
-      const fail = msg => { const e = new Error(msg); e.userMessage = msg; return e; };
-      window._show_thank_you = () => finish(resolve);
-      window._show_unsubscribe = () => finish(resolve);
-      window._show_error = (fid, message) => {
-        const tmp = document.createElement('div'); tmp.innerHTML = message || '';
-        finish(reject, fail(tmp.textContent.trim() || 'Não foi possível concluir sua inscrição. Tente de novo.'));
+      let done = false, timer, frame;
+      const finish = (fn, arg) => {
+        if (done) return; done = true; clearTimeout(timer);
+        setTimeout(() => frame && frame.remove(), 1000);
+        fn(arg);
       };
-      window._show_field_error = (fid, field, message) => finish(reject, fail(message || 'Confira os dados e tente de novo.'));
-      window._load_script = src => { const sc = document.createElement('script'); sc.src = src; document.head.appendChild(sc); };
-      window._form_callback = window._form_callback || function () {};
+      const fail = msg => { const e = new Error(msg); e.userMessage = msg; return e; };
 
-      const sc = document.createElement('script');
-      sc.src = CONFIG.AC.action + '?' + p.toString();
-      sc.onerror = () => finish(reject, fail('Não foi possível enviar agora. Confira sua conexão e tente de novo.'));
+      /* A resposta do AC roda numa moldura invisível SEM permissão de mudar a página
+         (sandbox sem allow-top-navigation). No sucesso o AC responde
+         window.top.location.href = "...", que fica bloqueado: a página continua aqui,
+         dispara o Lead e só depois vai para a agenda. No erro ele chama _show_error. */
+      frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+      frame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+      frame.srcdoc = '<!doctype html><title>ac</title>';
+      frame.onload = () => {
+        const w = frame.contentWindow, d = frame.contentDocument;
+        w._show_thank_you = () => finish(resolve);
+        w._show_unsubscribe = () => finish(resolve);
+        w._show_error = (fid, message) => {
+          const tmp = document.createElement('div'); tmp.innerHTML = message || '';
+          finish(reject, fail(tmp.textContent.trim() || 'Não foi possível concluir sua inscrição. Tente de novo.'));
+        };
+        w._show_field_error = (fid, field, message) => finish(reject, fail(message || 'Confira os dados e tente de novo.'));
+        w._load_script = src => { const s2 = d.createElement('script'); s2.src = src; d.head.appendChild(s2); };
+        w._form_callback = function () {};
+        const sc = d.createElement('script');
+        sc.src = CONFIG.AC.action + '?' + p.toString();
+        // carregou e executou sem chamar _show_error: o AC aceitou (resposta de redirecionamento)
+        sc.onload = () => setTimeout(() => finish(resolve), 50);
+        sc.onerror = () => finish(reject, fail('Não foi possível enviar agora. Confira sua conexão e tente de novo.'));
+        d.head.appendChild(sc);
+      };
       timer = setTimeout(() => finish(reject, fail('O envio demorou demais. Tente de novo.')), 15000);
-      document.head.appendChild(sc);
+      document.body.appendChild(frame);
     });
   }
 
