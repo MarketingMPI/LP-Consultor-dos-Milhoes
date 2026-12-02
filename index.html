@@ -131,6 +131,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <input type="hidden" name="field[33]" data-utm="utm_content">
           <input type="hidden" name="field[35]" data-utm="utm_id">
 
+          <!-- Anti-robô: campo invisível para pessoas; robô que preenche tudo cai aqui. Não vai para o AC. -->
+          <div class="hp-field" aria-hidden="true">
+            <label for="f-site">Site</label>
+            <input id="f-site" name="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+
           <button class="btn btn-gold btn-block" type="submit" data-cta="form">
             <span class="btn-label">Quero garantir minha vaga</span>
             <span class="btn-spinner" aria-hidden="true"></span>
@@ -436,6 +442,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 </div>
 
 <script src="edicao.js?v=4"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

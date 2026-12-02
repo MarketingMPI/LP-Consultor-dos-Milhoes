@@ -285,7 +285,12 @@
 
   const rules = {
     fullname: v => v.trim().split(/\s+/).length >= 2 || 'Digite nome e sobrenome.',
-    phone: v => v.replace(/\D/g, '').length >= 10 || 'Digite o WhatsApp com DDD.',
+    phone: v => {
+      const d = v.replace(/\D/g, '');
+      if (d.length < 10) return 'Digite o WhatsApp com DDD.';
+      if (!/^[1-9][1-9]/.test(d) || /^(\d)\1+$/.test(d.slice(2)) || (d.length === 11 && d[2] !== '9')) return 'Confira o número do WhatsApp.';
+      return true;
+    },
     email: v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) || 'Digite um e-mail válido.'
   };
   rules['field[37]'] = () => !!form.querySelector('input[name="field[37]"]:checked') || 'Escolha uma opção.';
@@ -308,6 +313,31 @@
     i.addEventListener('input', () => { if (i.closest('.field').classList.contains('has-error')) validate(i); });
   });
 
+  /* ---------- Anti-robô ----------
+     Envio suspeito recebe a tela de sucesso normal (o robô não percebe), mas NÃO vai para o
+     ActiveCampaign e NÃO dispara generate_lead (sem Lead na Meta). Fica registrado como lead_bloqueado. */
+  const T0 = Date.now();
+  let humano = false;
+  ['pointerdown', 'keydown', 'touchstart'].forEach(ev =>
+    form.addEventListener(ev, () => { humano = true; }, { passive: true, once: true }));
+  const LS = 'cdm_envios';
+  const DIA = 864e5;
+  function enviosRecentes() {
+    try { return (JSON.parse(localStorage.getItem(LS)) || []).filter(x => Date.now() - x.t < DIA); } catch (_) { return []; }
+  }
+  function registrarEnvio(email) {
+    try { localStorage.setItem(LS, JSON.stringify(enviosRecentes().concat({ e: email, t: Date.now() }))); } catch (_) {}
+  }
+  function motivoBloqueio() {
+    if (form.elements.website && form.elements.website.value) return 'campo_armadilha';
+    if (!humano) return 'sem_interacao';
+    if (Date.now() - T0 < 3000) return 'rapido_demais';
+    const email = form.elements.email.value.trim().toLowerCase();
+    const outros = new Set(enviosRecentes().map(x => x.e).filter(e => e !== email));
+    if (outros.size >= 2) return 'muitos_cadastros_mesmo_navegador';
+    return '';
+  }
+
   form.addEventListener('submit', async e => {
     e.preventDefault();
     status.textContent = '';
@@ -315,10 +345,22 @@
     const bad = inputs.filter(i => !validate(i));
     if (bad.length) { bad[0].focus(); return; }
 
+    const motivo = motivoBloqueio();
+    if (motivo) {
+      window.dataLayer && window.dataLayer.push({ event: 'lead_bloqueado', form_name: 'consultor_dos_milhoes', motivo });
+      form.classList.add('is-sending');
+      await new Promise(r => setTimeout(r, 900));
+      form.classList.remove('is-sending');
+      showSuccess();
+      return;
+    }
+
     form.classList.add('is-sending');
     const btn = $('button[type="submit"]', form); btn.disabled = true;
 
     try {
+      // registra antes: o form 47 do AC pode redirecionar a página e o código depois do envio não roda
+      registrarEnvio(form.elements.email.value.trim().toLowerCase());
       if (CONFIG.AC.formId) {
         await sendToAC();
       } else {

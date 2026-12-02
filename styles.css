@@ -481,3 +481,6 @@ button{font:inherit;color:inherit}
   .door{opacity:1;transform:translateX(-50%) scaleX(1)}
   .scrub .sw{opacity:1}
 }
+
+/* Anti-robô: campo armadilha fora da tela (não usar display:none, alguns robôs pulam) */
+.hp-field { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
