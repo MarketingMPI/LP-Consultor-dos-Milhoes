@@ -4,17 +4,21 @@
    Horário de Brasília (-03:00). Quando todas as datas passarem, vale a
    regra padrão: última terça do mês, às 19h. */
 window.MP_EDICAO = (() => {
-  const EDICOES = ['2026-12-10T19:00:00-03:00'];
+  const EDICOES = ['2027-01-26T19:00:00-03:00'];
   const REGRA_PADRAO = { diaDaSemana: 2 /* 0=dom, 2=terça */, hora: 19 };
   const DURACAO_MIN = 90;
   const TITULO = 'Consultor dos Milhões · Aula ao vivo com Gabriel Liberato';
   const PAGINA = 'https://consultordosmilhoes.meupatrimonio.com/';
-  // Link da transmissão da edição (troque junto com a data, todo mês)
-  const LINK_TRANSMISSAO = 'https://www.youtube.com/live/DhHQP6U_QH8';
+  // Link da transmissão da edição (troque junto com a data, todo mês).
+  // Vazio = ainda não criado: a agenda avisa que o link chega por e-mail e WhatsApp no dia.
+  const LINK_TRANSMISSAO = '';
   const DESCRICAO = 'Aula ao vivo e gratuita com Gabriel Liberato, para profissionais do mercado financeiro: como captar e reter clientes de milhões.\n\n'
-    + 'Link da transmissão ao vivo (YouTube):\n' + LINK_TRANSMISSAO + '\n\n'
+    + (LINK_TRANSMISSAO
+        ? 'Link da transmissão ao vivo (YouTube):\n' + LINK_TRANSMISSAO + '\n\n'
+        : 'O link da transmissão ao vivo chega por e-mail e WhatsApp no dia da aula.\n\n')
     + 'Entre alguns minutos antes para não perder o começo.\n\n'
     + 'Página do evento: ' + PAGINA;
+  const LOCAL = LINK_TRANSMISSAO || PAGINA;
 
   function regraPadrao(from) {
     const { diaDaSemana, hora } = REGRA_PADRAO;
@@ -39,7 +43,7 @@ window.MP_EDICAO = (() => {
       + '&dates=' + z(inicio) + '/' + z(fim)
       + '&ctz=America/Sao_Paulo'
       + '&details=' + encodeURIComponent(DESCRICAO)
-      + '&location=' + encodeURIComponent(LINK_TRANSMISSAO);
+      + '&location=' + encodeURIComponent(LOCAL);
   }
-  return { EDICOES, REGRA_PADRAO, DURACAO_MIN, TITULO, DESCRICAO, PAGINA, LINK_TRANSMISSAO, proxima, googleUrl, z };
+  return { EDICOES, REGRA_PADRAO, DURACAO_MIN, TITULO, DESCRICAO, PAGINA, LINK_TRANSMISSAO, LOCAL, proxima, googleUrl, z };
 })();

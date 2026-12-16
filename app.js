@@ -13,8 +13,13 @@
     AC: {
       action: 'https://mpinvestimentos.activehosted.com/proc.php',
       formId: 47,
-      or: '5b3ca0ec-d8b6-4c92-8098-23a683f3b201'
+      or: '5b3ca0ec-d8b6-4c92-8098-23a683f3b201',
+      // Campo personalizado "Quer conhecer o modelo de parceria?" (null = ainda não criado no AC/form 47)
+      campoParceria: null
     },
+
+    /* Cópia de cada inscrição numa planilha do Google Sheets (webhook). null = desligado. */
+    PLANILHA_URL: 'https://n8n.meupatrimonio.com/webhook/cdm-inscricao',
 
     /* Depois da inscrição confirmada: espera o GTM disparar o Lead (Meta, GA4, Ads)
        e só então leva para a agenda. Funciona com o form 47 em "Abrir URL": o redirecionamento do AC é bloqueado no sendToAC. */
@@ -243,7 +248,7 @@
   /* ---------- Depoimentos em vídeo (carrega o YouTube só no clique) ---------- */
   $$('.yt').forEach(btn => {
     btn.addEventListener('click', () => {
-      const id = btn.dataset.yt, start = btn.dataset.start ? `&start=${btn.dataset.start}` : '';
+      const id = btn.dataset.yt, start = (btn.dataset.start ? `&start=${btn.dataset.start}` : '') + (btn.dataset.end ? `&end=${btn.dataset.end}` : '');
       btn.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0${start}" title="${btn.getAttribute('aria-label')}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
       btn.style.cursor = 'default';
     }, { once: true });
@@ -276,6 +281,37 @@
   const status = $('.form-status', form);
   const whats = $('#f-whats');
 
+  /* ---------- Pergunta condicional: parceria (só para quem atua no mercado) ---------- */
+  const follow = $('#q-parceria');
+  const parceriaRadios = $$('input[name="parceria"]', form);
+  function atuaNoMercado() {
+    const r = form.querySelector('input[name="field[37]"]:checked');
+    return !!r && r.value === 'Sim';
+  }
+  let followTimer;
+  function toggleFollow() {
+    const open = atuaNoMercado();
+    clearTimeout(followTimer);
+    parceriaRadios[0].required = open;
+    if (open) {
+      follow.hidden = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => follow.classList.add('is-open')));
+    } else {
+      follow.classList.remove('is-open');
+      parceriaRadios.forEach(r => { r.checked = false; });
+      const f = follow.querySelector('.field');
+      f.classList.remove('has-error'); $('.field-error', f).textContent = '';
+      followTimer = setTimeout(() => { follow.hidden = true; }, reduce ? 0 : 450);
+    }
+  }
+  $$('input[name="field[37]"]', form).forEach(r => r.addEventListener('change', toggleFollow));
+  parceriaRadios.forEach(r => r.addEventListener('change', () => validate(parceriaRadios[0])));
+  const parceriaValor = () => {
+    if (!atuaNoMercado()) return '';
+    const r = form.querySelector('input[name="parceria"]:checked');
+    return r ? r.value : '';
+  };
+
   // UTMs da URL para os campos ocultos
   const qs = new URLSearchParams(location.search);
   $$('input[data-utm]', form).forEach(el => { const v = qs.get(el.dataset.utm); if (v) el.value = v; });
@@ -300,6 +336,7 @@
     email: v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) || 'Digite um e-mail válido.'
   };
   rules['field[37]'] = () => !!form.querySelector('input[name="field[37]"]:checked') || 'Escolha uma opção.';
+  rules['parceria'] = () => !atuaNoMercado() || !!form.querySelector('input[name="parceria"]:checked') || 'Escolha uma opção.';
   function validate(input) {
     const res = rules[input.name](input.value);
     const field = input.closest('.field');
@@ -367,6 +404,7 @@
     try {
       // registra antes: o form 47 do AC pode redirecionar a página e o código depois do envio não roda
       registrarEnvio(form.elements.email.value.trim().toLowerCase());
+      sendToSheets(); // em paralelo; não segura a inscrição se falhar
       if (CONFIG.AC.formId) {
         await sendToAC();
       } else {
@@ -398,6 +436,7 @@
     const dl = window.dataLayer = window.dataLayer || [];
     dl.push({
       event: 'generate_lead', form_name: 'consultor_dos_milhoes', edicao: ED.toISOString().slice(0, 7),
+      atua_mercado: atuaNoMercado() ? 'sim' : 'nao', parceria: (parceriaValor() || 'n/a').toLowerCase(),
       eventCallback: ir, eventTimeout: CONFIG.AGENDA_ESPERA_MAX - 500
     });
     setTimeout(() => { if (!foi) { foi = false; ir(); } }, CONFIG.AGENDA_ESPERA_MAX);
@@ -420,6 +459,7 @@
       p.append('email', form.elements.email.value.trim());
       const atua = form.querySelector('input[name="field[37]"]:checked');
       p.append('field[37]', atua ? atua.value : '');
+      if (CONFIG.AC.campoParceria) p.append(`field[${CONFIG.AC.campoParceria}]`, parceriaValor());
       $$('input[data-utm]', form).forEach(el => p.append(el.name, el.value));
       p.append('jsonp', 'true');
 
@@ -464,6 +504,30 @@
     });
   }
 
+  /* Cópia da inscrição para a planilha (webhook). Envio simples, sem esperar resposta. */
+  function sendToSheets() {
+    if (!CONFIG.PLANILHA_URL) return;
+    const atua = form.querySelector('input[name="field[37]"]:checked');
+    const dados = {
+      data: new Date().toISOString(),
+      edicao: ED.toISOString(),
+      nome: form.elements.fullname.value.trim(),
+      whatsapp: acPhone(form.elements.phone.value),
+      email: form.elements.email.value.trim().toLowerCase(),
+      atua_mercado: atua ? atua.value : '',
+      parceria: parceriaValor(),
+      pagina: location.origin + location.pathname
+    };
+    $$('input[data-utm]', form).forEach(el => { dados[el.dataset.utm] = el.value; });
+    try {
+      // form-urlencoded = requisição simples (sem preflight); o n8n lê como objeto
+      fetch(CONFIG.PLANILHA_URL, {
+        method: 'POST', mode: 'no-cors', keepalive: true,
+        body: new URLSearchParams(dados)
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   function showSuccess() {
     const ok = $('.form-success', card);
     card.style.minHeight = `${card.offsetHeight}px`;
@@ -481,8 +545,8 @@
   $('[data-cal="google"]').href = ME.googleUrl(ED);
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Meu Patrimonio//Consultor dos Milhoes//PT', 'BEGIN:VEVENT',
     `UID:consultor-dos-milhoes-${z(ED)}@meupatrimonio.com`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(ED)}`, `DTEND:${z(fim)}`,
-    `SUMMARY:${CONFIG.TITULO_AGENDA}`, `DESCRIPTION:${desc}`, `LOCATION:${ME.LINK_TRANSMISSAO}`, `URL:${ME.LINK_TRANSMISSAO}`,
-    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:O encontro começa em 30 minutos', 'END:VALARM',
+    `SUMMARY:${CONFIG.TITULO_AGENDA}`, `DESCRIPTION:${desc}`, `LOCATION:${ME.LOCAL}`, `URL:${ME.LOCAL}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:A aula começa em 30 minutos', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   $('[data-cal="ics"]').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
 })();
