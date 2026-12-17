@@ -11,7 +11,7 @@ window.MP_EDICAO = (() => {
   const PAGINA = 'https://consultordosmilhoes.meupatrimonio.com/';
   // Link da transmissão da edição (troque junto com a data, todo mês).
   // Vazio = ainda não criado: a agenda avisa que o link chega por e-mail e WhatsApp no dia.
-  const LINK_TRANSMISSAO = '';
+  const LINK_TRANSMISSAO = 'https://www.youtube.com/live/veRcqPruXyI';
   const DESCRICAO = 'Aula ao vivo e gratuita com Gabriel Liberato, para profissionais do mercado financeiro: como captar e reter clientes de milhões.\n\n'
     + (LINK_TRANSMISSAO
         ? 'Link da transmissão ao vivo (YouTube):\n' + LINK_TRANSMISSAO + '\n\n'
